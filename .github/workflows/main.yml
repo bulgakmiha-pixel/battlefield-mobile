@@ -1,4 +1,27 @@
-- name: Fix missing drawable
+name: Build Battlefield Mobile APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Ссылка на релизный APK Winlator Cmod"
+        required: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Unzip project
+        run: unzip -q battlefield-mobile-source.zip
+
+      - name: Fix missing drawable
         working-directory: winlator-cmod-cmod-glibc-branch
         run: |
           cat > app/src/main/res/drawable/toolbox.xml <<'EOF'
@@ -14,3 +37,30 @@
           <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFF" android:pathData="M4,4h16v16H4z"/></vector>
           EOF
           cp app/src/main/res/drawable/icon_rb.xml app/src/main/res/drawable/icon_screen_effect.xml
+
+      - name: Fetch OpenXR-SDK
+        working-directory: winlator-cmod-cmod-glibc-branch
+        run: |
+          rm -rf app/src/main/cpp/OpenXR-SDK
+          git clone --depth 1 https://github.com/KhronosGroup/OpenXR-SDK.git app/src/main/cpp/OpenXR-SDK
+
+      - name: Get assets from release APK
+        working-directory: winlator-cmod-cmod-glibc-branch
+        run: |
+          curl -L --fail -o base.apk "${{ github.event.inputs.apk_url }}"
+          unzip -q -o base.apk 'assets/*' -d app/src/main/
+          rm base.apk
+
+      - name: Accept SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build
+        working-directory: winlator-cmod-cmod-glibc-branch
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: battlefield-mobile-apk
+          path: winlator-cmod-cmod-glibc-branch/app/build/outputs/apk/debug/*.apk
